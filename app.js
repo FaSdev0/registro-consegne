@@ -261,6 +261,31 @@ async function shareFile(file) {
   const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
 
+/* ---------- Aggiornamento ---------- */
+const APPV = '1.4';
+// controlla version.json sul sito: se è diversa da APPV mostra il pulsante "Aggiorna"
+async function checkUpdate() {
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = String((await r.json()).version || '');
+    if (v && v !== APPV && !document.getElementById('upd')) {
+      const b = document.createElement('div'); b.id = 'upd'; b.className = 'upd';
+      b.innerHTML = '<span><b>Nuova versione disponibile</b>I tuoi dati restano salvati.</span><button class="btn pri" data-act="update">Aggiorna</button>';
+      document.body.appendChild(b);
+    }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+async function forceUpdate() {
+  toast('Cerco aggiornamenti…');
+  try {
+    if ('serviceWorker' in navigator) { const rs = await navigator.serviceWorker.getRegistrations(); for (const r of rs) await r.unregister(); }
+    if (window.caches) { const ks = await caches.keys(); for (const k of ks) await caches.delete(k); }
+  } catch (e) {}
+  location.replace(location.pathname + '?v=' + Date.now());
+}
 /* ---------- Backup ---------- */
 const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
@@ -302,6 +327,7 @@ document.addEventListener('click', async ev => {
     case 'slip-share': { const s = S.payslips.find(x => x.id === id); if (s) await shareFile(new File([s.data], s.fileName || ('busta-paga-' + s.month), { type: s.type })); break; }
     case 'slip-del': if (S.armed !== 'slip') { S.armed = 'slip'; el.classList.add('armed'); el.textContent = 'Conferma'; } else { await del('payslips', id); await load(); closeSheet(); render(); toast('Busta paga eliminata'); } break;
     case 'export': await doExport(); break;
+    case 'update': el.disabled = true; el.textContent = 'Aggiorno…'; await forceUpdate(); break;
     case 'wipe': if (S.armed !== 'wipe') { S.armed = 'wipe'; render(); } else { for (const s of ['entries', 'payments', 'payslips']) await clear(s); S.armed = null; await load(); render(); toast('Dati cancellati'); } break;
   }
 });
@@ -323,6 +349,7 @@ document.addEventListener('change', ev => { if (ev.target.id === 'imp' && ev.tar
   try { await load(); } catch (e) { $('#main').innerHTML = '<div class="card empty"><b>Archivio non disponibile</b>Il browser non permette di salvare dati (forse sei in navigazione privata).</div>'; return; }
   if (!S.set.kmRate && !S.entries.length) S.tab = 'week';
   render();
+  checkUpdate();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
