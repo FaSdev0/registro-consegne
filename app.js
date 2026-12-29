@@ -68,11 +68,12 @@ async function load() {
 }
 const byDate = () => { const m = {}; for (const e of S.entries) m[e.date] = e; return m; };
 function totals(from, to) {
-  let owed = 0, cash = 0, bank = 0, pizzas = 0, km = 0;
+  let owed = 0, cash = 0, bank = 0, pizzas = 0, km = 0, tips = 0;
+  for (const e of S.entries) if ((!from || e.date >= from) && (!to || e.date <= to)) tips += num(e.tips);
   // ogni settimana conta nel periodo che contiene la sua domenica
   for (const w of weeksAll()) if ((!from || w.sun >= from) && (!to || w.sun <= to)) { owed += w.eur; pizzas += w.pz; km += w.km; }
   for (const p of S.payments) if ((!from || p.date >= from) && (!to || p.date <= to)) { if (p.method === 'cash') cash += num(p.amount); else bank += num(p.amount); }
-  return { owed, cash, bank, recv: cash + bank, pizzas, km };
+  return { owed, cash, bank, recv: cash + bank, pizzas, km, tips };
 }
 
 /* ---------- Testata ---------- */
@@ -81,7 +82,13 @@ function renderHero() {
   $('#hero').innerHTML = '<div class="top"><h1>Registro consegne</h1><span class="who">' + esc(S.set.name || '') + '</span></div>' +
     '<div class="big">' + esc(eur(Math.abs(bal))) + '</div>' +
     '<div class="lab">' + (bal >= 0.005 ? 'Ancora da ricevere in totale' : bal <= -0.005 ? 'Ricevuto in più del dovuto' : 'Sei in pari') + '</div>' +
-    '<div class="split"><span>Maturato<b>' + esc(eur(t.owed)) + '</b></span><span>Contanti<b>' + esc(eur(t.cash)) + '</b></span><span>Bonifici<b>' + esc(eur(t.bank)) + '</b></span></div>';
+    '<div class="split"><span>Maturato<b>' + esc(eur(t.owed)) + '</b></span><span>Contanti<b>' + esc(eur(t.cash)) + '</b></span><span>Bonifici<b>' + esc(eur(t.bank)) + '</b></span></div>' +
+    tipsBox();
+}
+function tipsBox() {
+  const td = today(), mon = monday(td), m = td.slice(0, 7);
+  const w = totals(mon, addDays(mon, 6)).tips, mo = totals(m + '-01', m + '-31').tips, all = totals().tips;
+  return '<div class="tips"><span class="tl">Mance</span><span>Settimana<b>' + esc(eur(w)) + '</b></span><span>Mese<b>' + esc(eur(mo)) + '</b></span><span>Totale<b>' + esc(eur(all)) + '</b></span></div>';
 }
 
 /* ---------- Settimana ---------- */
@@ -91,7 +98,7 @@ function viewWeek() {
   let rows = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(from, i), e = map[d];
-    const info = e ? esc(nf(num(e.pizzas), 0)) + ' pizze · ' + esc(nf(num(e.km))) + ' km' + (e.note ? ' · ' + esc(e.note) : '') : 'Non registrato';
+    const info = e ? esc(nf(num(e.pizzas), 0)) + ' pizze · ' + esc(nf(num(e.km))) + ' km' + (num(e.tips) ? ' · <span class="tipt">mance ' + esc(eur(num(e.tips))) + '</span>' : '') + (e.note ? ' · ' + esc(e.note) : '') : 'Non registrato';
     rows += '<li class="day' + (d === td ? ' today' : '') + '" data-act="day" data-id="' + d + '" role="button" tabindex="0"><span class="d">' + DOW[i] + '<small>' + esc(fmtDay(d)) + '</small></span><span class="info' + (e ? '' : ' none') + '">' + info + '</span><span class="eur"></span></li>';
   }
   const pays = S.payments.filter(p => p.date >= from && p.date <= to).sort((a, b) => a.date < b.date ? 1 : -1);
@@ -105,7 +112,7 @@ function viewWeek() {
     (w.n ? '<table class="calc-t" style="margin-top:10px"><tbody>' +
       '<tr><td>Km: ' + esc(nf(w.km)) + ' × ' + esc(eur(w.kmRate)) + ' = ' + esc(eur(w.kmRaw)) + '</td><td><b>' + esc(eur(w.kmEur)) + '</b></td></tr>' +
       (w.pizzaRate ? '<tr><td>Pizze: ' + esc(nf(w.pz, 0)) + ' × ' + esc(eur(w.pizzaRate)) + ' = ' + esc(eur(w.pzRaw)) + '</td><td><b>' + esc(eur(w.pzEur)) + '</b></td></tr>' : '') +
-      '</tbody></table><p class="note">Ogni importo è arrotondato per eccesso alla decina di euro (es. 52 € → 60 €)' + (td < to ? '; il conto si chiude domenica a fine turno.' : '.') + '</p>' : '') + '</section>';
+      '</tbody></table>' + (t.tips ? '<p class="note"><b class="tipt">Mance della settimana: ' + esc(eur(t.tips)) + '</b> (a parte, non entrano nel conto col capo)</p>' : '') + '<p class="note">Ogni importo è arrotondato per eccesso alla decina di euro (es. 52 € → 60 €)' + (td < to ? '; il conto si chiude domenica a fine turno.' : '.') + '</p>' : '') + '</section>';
   h += '<section class="card"><div class="row sp"><h3>Soldi della settimana</h3></div>' +
     '<table style="margin-top:8px"><tbody><tr><td>Ti spetta per la settimana</td><td>' + esc(eur(t.owed)) + '</td></tr><tr><td>Ricevuto in contanti</td><td>' + esc(eur(t.cash)) + '</td></tr><tr><td>Ricevuto con bonifico</td><td>' + esc(eur(t.bank)) + '</td></tr><tr><td><b>' + (wb >= 0 ? 'Da ricevere' : 'Ricevuto in più') + '</b></td><td><b class="' + (wb > 0.004 ? 'neg' : 'pos') + '">' + esc(eur(Math.abs(wb))) + '</b></td></tr></tbody></table>' +
     (pays.length ? '<div style="margin-top:8px">' + pays.map(payRow).join('') + '</div>' : '') +
@@ -125,8 +132,8 @@ function viewPay() {
   let h = '<div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">Pagamenti</h2><button class="btn pri" data-act="pay-new">+ Pagamento</button></div>';
   if (!ms.length) return h + '<div class="card empty"><b>Ancora niente</b>Registra le giornate e i soldi che ricevi: qui vedrai il conto mese per mese.</div>';
   h += '<section class="card"><h3>Mese per mese</h3><div style="overflow-x:auto"><table style="margin-top:6px"><thead><tr><th>Mese</th><th>Maturato</th><th>Ricevuto</th><th>Differenza</th></tr></thead><tbody>' +
-    ms.map(m => { const t = totals(m + '-01', m + '-31'); const d = t.owed - t.recv; return '<tr><td style="text-transform:capitalize">' + esc(fmtMonth(m)) + '</td><td>' + esc(eur(t.owed)) + '</td><td>' + esc(eur(t.recv)) + '</td><td class="' + (d > 0.004 ? 'neg' : 'pos') + '">' + (d > 0.004 ? '−' : d < -0.004 ? '+' : '') + esc(eur(Math.abs(d))) + '</td></tr>'; }).join('') +
-    '</tbody></table></div><p class="note">Ogni settimana conta nel mese della sua domenica. In rosso quanto manca da ricevere per quel mese; in verde se hai ricevuto di più (per esempio un bonifico che copre il mese prima).</p></section>';
+    ms.map(m => { const t = totals(m + '-01', m + '-31'); const d = t.owed - t.recv; return '<tr><td><span style="text-transform:capitalize">' + esc(fmtMonth(m)) + '</span>' + (t.tips ? '<br><span class="tipt small">mance ' + esc(eur(t.tips)) + '</span>' : '') + '</td><td>' + esc(eur(t.owed)) + '</td><td>' + esc(eur(t.recv)) + '</td><td class="' + (d > 0.004 ? 'neg' : 'pos') + '">' + (d > 0.004 ? '−' : d < -0.004 ? '+' : '') + esc(eur(Math.abs(d))) + '</td></tr>'; }).join('') +
+    '</tbody></table></div><p class="note">Ogni settimana conta nel mese della sua domenica. Le mance sono a parte e non entrano nella differenza. In rosso quanto manca da ricevere per quel mese; in verde se hai ricevuto di più (per esempio un bonifico che copre il mese prima).</p></section>';
   const pays = [...S.payments].sort((a, b) => a.date < b.date ? 1 : -1);
   h += '<section class="card"><h3>Tutti i pagamenti</h3><div style="margin-top:6px">' + (pays.length ? pays.map(payRow).join('') : '<div class="empty">Nessun pagamento registrato.</div>') + '</div></section>';
   return h;
@@ -184,6 +191,7 @@ function dayForm(date) {
     (e ? '<input type="hidden" name="oid" value="' + esc(e.id) + '">' : '') + '<label class="f"><span>Data</span><input class="in" type="date" name="date" value="' + date + '" required></label>' +
     '<div class="two"><label class="f"><span>Pizze consegnate</span><input class="in num" name="pizzas" inputmode="numeric" value="' + (e ? esc(e.pizzas) : '') + '" placeholder="0"></label>' +
     '<label class="f"><span>Km fatti</span><input class="in num" name="km" inputmode="decimal" value="' + (e ? esc(String(e.km).replace('.', ',')) : '') + '" placeholder="0"></label></div>' +
+    '<label class="f"><span>Mance € (facoltativo)</span><input class="in num" name="tips" inputmode="decimal" value="' + (e && num(e.tips) ? esc(String(e.tips).replace('.', ',')) : '') + '" placeholder="0,00"></label>' +
     '<p class="note" style="margin:-4px 0 12px">I soldi si calcolano a fine settimana sul totale di pizze e km.</p>' +
     '<label class="f"><span>Nota (facoltativa)</span><input class="in" name="note" value="' + (e ? esc(e.note || '') : '') + '" placeholder="es. turno serale"></label>' +
     '<div class="btns"><button class="btn pri wide" type="submit">Salva</button>' + (e ? '<button class="btn danger" type="button" data-act="day-del" data-id="' + esc(e.id) + '">Elimina</button>' : '') + '<button class="btn" type="button" data-act="close">Annulla</button></div></form>',
@@ -193,7 +201,7 @@ async function saveDay(f) {
   const date = f.date.value; if (!date) return;
   const target = byDate()[date], oid = f.oid ? f.oid.value : '';
   if (oid && target && target.id !== oid) await del('entries', oid);
-  const rec = { id: target ? target.id : (oid || uid()), date, pizzas: Math.round(num(f.pizzas.value)), km: num(f.km.value), kmRate: num(S.set.kmRate), pizzaRate: num(S.set.pizzaRate), note: f.note.value.trim(), savedAt: Date.now() };
+  const rec = { id: target ? target.id : (oid || uid()), date, pizzas: Math.round(num(f.pizzas.value)), km: num(f.km.value), kmRate: num(S.set.kmRate), pizzaRate: num(S.set.pizzaRate), tips: num(f.tips.value), note: f.note.value.trim(), savedAt: Date.now() };
   await put('entries', rec); await load(); closeSheet(); S.week = monday(date); render(); toast('Giornata salvata');
 }
 
